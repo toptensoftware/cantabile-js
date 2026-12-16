@@ -51,11 +51,22 @@ export class PatternWatcher extends EventEmitter
 	 */
 	get resolved() { return this.#resolved; }
 
+	#startGeneration = 0;
+
 	_start()
 	{
+		let generation = ++this.#startGeneration;
 		this.#owner.post("/watch", {
 			pattern: this.#pattern,
 		}).then(r => {
+			// Stopped or restarted while waiting for the reply?
+			if (generation != this.#startGeneration)
+			{
+				if (r.data.patternId && this.#owner.isConnected)
+					this.#owner.send("POST", "/unwatch", { patternId: r.data.patternId });
+				return;
+			}
+
 			if (r.data.patternId)
 			{
 				this.#owner._registerPatternId(r.data.patternId, this);
@@ -68,9 +79,11 @@ export class PatternWatcher extends EventEmitter
 
 	_stop()
 	{
-		if (this.#owner._epid && this.#patternId)
+		this.#startGeneration++;
+		if (this.#patternId)
 		{
-			this.#owner.send("POST", "/unwatch", { patternId: this.#patternId})
+			if (this.#owner.isConnected)
+				this.#owner.send("POST", "/unwatch", { patternId: this.#patternId})
 			this.#owner._revokePatternId(this.#patternId);
 			this.#patternId = 0;
 			this.#resolved = "";

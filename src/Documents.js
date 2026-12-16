@@ -54,11 +54,22 @@ export class DocumentWatcher extends EventEmitter
 		return this.#owner.setDocumentContent(this.#docName, content);
 	}
 
+	#startGeneration = 0;
+
 	_start()
 	{
+		let generation = ++this.#startGeneration;
 		this.#owner.post("/watch", {
 			docName: this.#docName,
 		}).then(r => {
+			// Stopped or restarted while waiting for the reply?
+			if (generation != this.#startGeneration)
+			{
+				if (r.data.watchId && this.#owner.isConnected)
+					this.#owner.send("POST", "/unwatch", { watchId: r.data.watchId });
+				return;
+			}
+
 			if (r.data.watchId)
 			{
 				this.#owner._registerWatchId(r.data.watchId, this);
@@ -71,9 +82,11 @@ export class DocumentWatcher extends EventEmitter
 
 	_stop()
 	{
-		if (this.#owner._epid && this.#watchId)
+		this.#startGeneration++;
+		if (this.#watchId)
 		{
-			this.#owner.send("POST", "/unwatch", { watchId: this.#watchId})
+			if (this.#owner.isConnected)
+				this.#owner.send("POST", "/unwatch", { watchId: this.#watchId})
 			this.#owner._revokeWatchId(this.#watchId);
 			this.#watchId = 0;
 			this.#content = "";

@@ -52,9 +52,20 @@ export class BindingWatcher extends EventEmitter
 	 */
     get value() { return this.#value; }
     
+	#startGeneration = 0;
+
 	_start()
 	{
+		let generation = ++this.#startGeneration;
 		this.#owner.post("/watch", this.#bindingPoint).then(r => {
+			// Stopped or restarted while waiting for the reply?
+			if (generation != this.#startGeneration)
+			{
+				if (r.data.watchId && this.#owner.isConnected)
+					this.#owner.send("POST", "/unwatch", { watchId: r.data.watchId });
+				return;
+			}
+
             this.#owner._registerWatchId(r.data.watchId, this);
 			this.#watchId = r.data.watchId;
 			if (r.data.value !== null && r.data.value !== undefined)
@@ -67,9 +78,11 @@ export class BindingWatcher extends EventEmitter
 
 	_stop()
 	{
-		if (this.#owner._epid && this.#watchId)
+		this.#startGeneration++;
+		if (this.#watchId)
 		{
-			this.#owner.send("POST", "/unwatch", { watchId: this.#watchId})
+			if (this.#owner.isConnected)
+				this.#owner.send("POST", "/unwatch", { watchId: this.#watchId})
 			this.#owner._revokeWatchId(this.#watchId);
 			this.#watchId = 0;
 			if (this.#value !== null && this.#value !== undefined)
@@ -141,10 +154,21 @@ export class PreparedBindingPoint
 		});
 	}
 
+	#startGeneration = 0;
+
 	_start()
 	{
+		let generation = ++this.#startGeneration;
 		this.#owner.post("/prepare", this.#bindingPoint)
 			.then(r => {
+				// Unprepared or restarted while waiting for the reply?
+				if (generation != this.#startGeneration)
+				{
+					if (r.data.prepId && this.#owner.isConnected)
+						this.#owner.send("POST", "/unprepare", { prepId: r.data.prepId });
+					return;
+				}
+
 				this.#prepId = r.data.prepId;
 				this.#connectPromiseResolve();
 			})
@@ -155,9 +179,11 @@ export class PreparedBindingPoint
 
 	_stop()
 	{
-		if (this.#owner._epid && this.#prepId)
+		this.#startGeneration++;
+		if (this.#prepId)
 		{
-			this.#owner.send("POST", "/unprepare", { prepId: this.#prepId })
+			if (this.#owner.isConnected)
+				this.#owner.send("POST", "/unprepare", { prepId: this.#prepId })
 			this.#prepId = 0;
 			this.#prepareConnectPromise();
 		}

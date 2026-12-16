@@ -68,13 +68,24 @@ export class ControllerWatcher extends EventEmitter
 	 */
 	get value() { return this.#value; }
 
+	#startGeneration = 0;
+
 	_start()
 	{
+		let generation = ++this.#startGeneration;
 		this.#owner.post("/watchController", {
 			channel: this.#channel,
 			kind: this.#kind,
 			controller: this.#controller,
 		}).then(r => {
+			// Stopped or restarted while waiting for the reply?
+			if (generation != this.#startGeneration)
+			{
+				if (r.data.id && this.#owner.isConnected)
+					this.#owner.send("POST", "/unwatch", { id: r.data.id });
+				return;
+			}
+
 			if (r.data.id)
 			{
 				this.#owner._registerWatcher(r.data.id, this);
@@ -87,10 +98,12 @@ export class ControllerWatcher extends EventEmitter
 
 	_stop()
 	{
-		if (this.#owner._epid && this._id)
+		this.#startGeneration++;
+		if (this._id)
 		{
-			this.#owner.send("POST", "/unwatch", { id: this._id})
-			this.#owner._revokeWatcher(this._id);
+			if (this.#owner.isConnected)
+				this.#owner.send("POST", "/unwatch", { id: this._id})
+			this.#owner._revokeId(this._id);
 			this._id = 0;
 			this.#value = null;
 			this._fireChanged();
@@ -261,7 +274,7 @@ export class OnscreenKeyboard extends EndPoint
 		this.#ids[id] = watcher;
 	}
 
-	_revokeWatcher(id)
+	_revokeId(id)
 	{
 		delete this.#ids[id];
 	}
